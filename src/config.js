@@ -26,7 +26,22 @@ module.exports = {
     secret: env.RADIUS_SECRET || 'testing123',
   },
   payment: {
-    provider: env.PAYMENT_PROVIDER || 'mock', // mock | mpesa_daraja
+    provider: env.PAYMENT_PROVIDER || 'mock', // mock | azampay | selcom | mpesa_daraja
+    azampay: {
+      authUrl: env.AZAMPAY_AUTH_URL || 'https://authenticator-sandbox.azampay.co.tz',
+      checkoutUrl: env.AZAMPAY_CHECKOUT_URL || 'https://sandbox.azampay.co.tz',
+      appName: env.AZAMPAY_APP_NAME,
+      clientId: env.AZAMPAY_CLIENT_ID,
+      clientSecret: env.AZAMPAY_CLIENT_SECRET,
+      apiKey: env.AZAMPAY_API_KEY,
+    },
+    selcom: {
+      baseUrl: env.SELCOM_BASE_URL || 'https://apigw.selcommobile.com/v1',
+      apiKey: env.SELCOM_API_KEY,
+      apiSecret: env.SELCOM_API_SECRET,
+      vendor: env.SELCOM_VENDOR,
+      buyerEmail: env.SELCOM_BUYER_EMAIL || 'wifi@example.com',
+    },
     daraja: {
       baseUrl: env.DARAJA_BASE_URL || 'https://sandbox.safaricom.co.ke',
       consumerKey: env.DARAJA_CONSUMER_KEY,

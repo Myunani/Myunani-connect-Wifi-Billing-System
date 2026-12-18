@@ -5,7 +5,7 @@ moja kwa moja. Unafanya kazi na **MikroTik**, **TP-Link Omada** na **Ruijie/Reye
 
 ## Kilichomo
 - **Captive portal** (Kiswahili, inafaa simu): vifurushi, malipo kwa simu, au kuweka vocha.
-- **Malipo**: `mock` (majaribio) na **M-Pesa Daraja STK Push**. Mtoa huduma mwingine huongezwa kwa faili moja ndani ya `src/payments/`.
+- **Malipo**: **AzamPay** na **Selcom** (M-Pesa, Mixx/Tigo Pesa, Airtel Money, HaloPesa), pamoja na `mock` ya majaribio na M-Pesa Daraja (Kenya).
 - **Vocha**: zinatengenezwa baada ya malipo au kwa wingi na admin (kuuza kwa mkono). Vocha inafungwa kwa MAC ya kifaa cha kwanza.
 - **Seva ya RADIUS** iliyojengwa ndani (UDP 1812/1813): Session-Timeout, kasi (Mikrotik-Rate-Limit), kikomo cha data, accounting ya data iliyotumika.
 - **Dashibodi ya admin** (`/admin`): mapato leo/mwezi, vifurushi, routers (na kitufe cha "Jaribu"), vocha, malipo.
@@ -58,11 +58,34 @@ Config: `{"loginUrl":"http://192.168.110.1/portal/login","userField":"username",
 > Ndiyo maana yanapangwa kwenye config (`macParam`, `loginUrlParam`, `userField`, `passField`, `extraFields`, `passthrough`).
 > Thibitisha kwenye kifaa chako: angalia URL ambayo Ruijie inatuma mteja kwenye portal.
 
-## Malipo
-- `PAYMENT_PROVIDER=mock` – malipo yanakubaliwa yenyewe baada ya sekunde 3 (majaribio).
-- `PAYMENT_PROVIDER=mpesa_daraja` – Safaricom M-Pesa STK Push. Callback: `PUBLIC_URL/payments/callback/mpesa_daraja?key=CALLBACK_SECRET`.
-- Kuongeza mtoa huduma (mf. Selcom, AzamPay, ClickPesa kwa Tanzania): tengeneza `src/payments/<jina>.js` yenye
-  `initiate({reference, phone, amount})` na `parseCallback(body)`, kisha iandikishe kwenye `src/payments/index.js`.
+## Malipo (Tanzania)
+Chagua kwa `PAYMENT_PROVIDER` kwenye `.env`. Mteja anapokea USSD push kwenye simu na kuweka PIN.
+
+| Provider | Mitandao | Maelezo |
+|---|---|---|
+| `azampay` | M-Pesa, Mixx/Tigo Pesa, Airtel Money, HaloPesa, AzamPesa | Mtandao unatambuliwa kwa namba (au mteja anachagua) |
+| `selcom` | Mitandao yote | Kila callback inathibitishwa kwa kuuliza Selcom hali ya order |
+| `mock` | – | Majaribio: inakubali yenyewe baada ya sekunde 3 |
+| `mpesa_daraja` | M-Pesa Kenya | Safaricom STK Push |
+
+**AzamPay**: jaza `AZAMPAY_APP_NAME`, `AZAMPAY_CLIENT_ID`, `AZAMPAY_CLIENT_SECRET`, `AZAMPAY_API_KEY` (kutoka
+developers.azampay.co.tz). Kwenye merchant portal ya AzamPay, sajili callback URL:
+`PUBLIC_URL/payments/callback/azampay?key=CALLBACK_SECRET`. Ukiwa tayari kwa production, badilisha
+`AZAMPAY_AUTH_URL=https://authenticator.azampay.co.tz` na `AZAMPAY_CHECKOUT_URL=https://checkout.azampay.co.tz`.
+
+**Selcom**: jaza `SELCOM_API_KEY`, `SELCOM_API_SECRET`, `SELCOM_VENDOR` (till). Webhook inatumwa yenyewe kwenye kila order.
+Kama webhook haitafika, mfumo unauliza Selcom kila sekunde 30 kwa malipo yaliyosubiri (hadi dakika 15).
+
+Kinga: callback bila `key` sahihi inakataliwa, kiasi kidogo kuliko bei ya kifurushi hakikubaliwi,
+na malipo yaliyosubiri zaidi ya dakika 30 yanawekwa `failed`.
+
+> ⚠️ Nyaraka rasmi za AzamPay/Selcom hazikuweza kufikiwa wakati wa kujenga. Usainishaji wa Selcom umethibitishwa
+> kutoka SDK yao rasmi ya npm; njia za `wallet-payment`/`order-status` na majina ya sehemu za callback ya AzamPay
+> (`utilityref`, `transactionstatus`) yanatoka kwenye uzoefu wa kawaida wa API hizi. **Jaribu kwenye sandbox kwanza**
+> na angalia `logs` za callback ya kwanza.
+
+Kuongeza mtoa huduma mwingine (mf. ClickPesa): tengeneza `src/payments/<jina>.js` yenye `initiate()` na
+`parseCallback()` (na `checkStatus()` kama ipo), kisha iandikishe kwenye `src/payments/index.js`.
 
 ## Muundo
 ```
@@ -71,5 +94,5 @@ src/routes/portal.js   captive portal ya wateja
 src/routes/admin.js    dashibodi ya admin
 src/radius.js          seva ya RADIUS
 src/routers/           adapta: mikrotik.js, omada.js, ruijie.js
-src/payments/          mock.js, mpesa_daraja.js
+src/payments/          azampay.js, selcom.js, mock.js, mpesa_daraja.js, tz.js
 ```

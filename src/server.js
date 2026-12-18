@@ -23,6 +23,7 @@ async function expireJob() {
   }
 }
 setInterval(expireJob, 60000).unref();
+setInterval(() => require('./payments').pollPending().catch((e) => console.error('[poll]', e.message)), 30000).unref();
 
 app.listen(config.port, () => console.log(`WiFi Billing: ${config.publicUrl} (port ${config.port}) · admin: /admin`));
 if (config.radius.enabled) require('./radius').start();

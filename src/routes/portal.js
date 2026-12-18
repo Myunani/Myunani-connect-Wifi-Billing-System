@@ -31,7 +31,7 @@ r.get('/portal/:routerId', (req, res) => {
 
 r.post('/portal/:routerId/pay', async (req, res) => {
   try {
-    const out = await payments.start({ phone: req.body.phone, packageId: req.body.packageId, routerId: Number(req.params.routerId), ctx: decCtx(req.body.ctx) });
+    const out = await payments.start({ phone: req.body.phone, network: req.body.network, packageId: req.body.packageId, routerId: Number(req.params.routerId), ctx: decCtx(req.body.ctx) });
     res.json({ ok: true, reference: out.reference, message: out.message });
   } catch (e) { res.status(400).json({ ok: false, error: e.message }); }
 });
@@ -87,6 +87,9 @@ function page(router, pkgs, ctx, error) {
 ${error ? `<p class="err">${esc(error)}</p>` : ''}
 <form id="pay">${items}
 <input type="tel" name="phone" placeholder="Namba ya simu (mf. 0712345678)" required>
+<select name="network" style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;margin-bottom:8px">
+<option value="">Mtandao: tambua wenyewe</option><option value="Mpesa">M-Pesa (Vodacom)</option><option value="Tigo">Mixx by Yas (Tigo Pesa)</option>
+<option value="Airtel">Airtel Money</option><option value="Halopesa">HaloPesa</option><option value="Azampesa">AzamPesa</option></select>
 <input type="hidden" name="ctx" value="${ctx}"><button>Lipa na Unganishwa</button></form>
 <p id="msg" class="muted"></p></div>
 <div class="card"><h2>Una vocha?</h2>

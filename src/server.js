@@ -25,5 +25,11 @@ async function expireJob() {
 setInterval(expireJob, 60000).unref();
 setInterval(() => require('./payments').pollPending().catch((e) => console.error('[poll]', e.message)), 30000).unref();
 
+const weak = [];
+if (config.admin.pass === 'admin123') weak.push('ADMIN_PASS');
+if (config.radius.secret === 'testing123') weak.push('RADIUS_SECRET');
+if (config.callbackSecret === 'badilisha-siri-hii') weak.push('CALLBACK_SECRET');
+if (weak.length) console.warn(`⚠️  ONYO: badilisha ${weak.join(', ')} kwenye .env kabla ya kutumia mfumo kazini`);
+
 app.listen(config.port, () => console.log(`WiFi Billing: ${config.publicUrl} (port ${config.port}) · admin: /admin`));
 if (config.radius.enabled) require('./radius').start();

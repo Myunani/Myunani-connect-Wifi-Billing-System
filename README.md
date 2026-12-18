@@ -1,4 +1,4 @@
-# WiFi Billing – MikroTik · Omada · Ruijie
+# Myunani Connect – WiFi Billing (MikroTik · Omada · Ruijie)
 
 Mfumo wa kuuza WiFi (hotspot): mteja anachagua kifurushi, analipa kwa simu, anapata vocha na kuunganishwa
 moja kwa moja. Unafanya kazi na **MikroTik**, **TP-Link Omada** na **Ruijie/Reyee** kutoka seva moja.

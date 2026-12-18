@@ -1,0 +1,19 @@
+{
+  "name": "wifi-billing",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.3.0",
+    "radius": "^1.1.4"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

@@ -1,12 +1,11 @@
-// Dashibodi ya msimamizi (Basic Auth): takwimu, vifurushi, routers, vocha, malipo
+// Dashibodi ya msimamizi wa platform (Basic Auth): mapato, wamiliki, maombi ya kutoa pesa, malipo yote
 const express = require('express');
 const crypto = require('crypto');
 const config = require('../config');
 const db = require('../db');
-const vouchers = require('../vouchers');
-const payments = require('../payments');
-const routers = require('../routers');
-const { esc } = require('../routers/common');
+const wallet = require('../wallet');
+const auth = require('../auth');
+const { esc, money, table, layout, statusClass } = require('../ui');
 
 const r = express.Router();
 
@@ -14,124 +13,88 @@ const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(Str
 r.use('/admin', (req, res, next) => {
   const [u, p] = Buffer.from((req.headers.authorization || '').replace(/^Basic /, ''), 'base64').toString().split(':');
   if (safeEq(u || '', config.admin.user) && safeEq(p || '', config.admin.pass)) return next();
-  res.set('WWW-Authenticate', 'Basic realm="WiFi Billing Admin"').status(401).send('Ingia kwanza');
+  res.set('WWW-Authenticate', 'Basic realm="Platform Admin"').status(401).send('Ingia kwanza');
 });
+r.use('/admin', auth.sameOrigin);
 
-const layout = (title, body) => `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · Admin</title><style>
-body{font-family:system-ui,sans-serif;margin:0;background:#f1f5f9;color:#0f172a}nav{background:#0f172a;padding:12px 20px}
-nav a{color:#cbd5e1;margin-right:16px;text-decoration:none}nav a:hover{color:#fff}main{padding:20px;max-width:1200px;margin:auto}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.stat{background:#fff;border-radius:10px;padding:16px}
-.stat b{display:block;font-size:26px}section{background:#fff;border-radius:10px;padding:16px;margin:16px 0;overflow-x:auto}
-table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid #e2e8f0;padding:6px 8px;text-align:left}
-input,select,textarea{padding:6px;border:1px solid #cbd5e1;border-radius:6px}button{padding:7px 12px;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer}
-button.danger{background:#dc2626}form.inline{display:inline}.ok{color:#15803d}.bad{color:#b91c1c}code{font-weight:600}
-</style></head><body><nav><a href="/admin">Dashibodi</a><a href="/admin/packages">Vifurushi</a><a href="/admin/routers">Routers</a>
-<a href="/admin/vouchers">Vocha</a><a href="/admin/payments">Malipo</a></nav><main><h1>${esc(title)}</h1>${body}</main></body></html>`;
-
-const money = (n) => `${config.currency} ${Number(n || 0).toLocaleString()}`;
-const table = (cols, rows) => `<table><tr>${cols.map((c) => `<th>${c}</th>`).join('')}</tr>${rows.join('')}</table>`;
+const NAV = [['/admin', 'Muhtasari'], ['/admin/withdrawals', 'Maombi ya kutoa'], ['/admin/operators', 'Wamiliki'], ['/admin/payments', 'Malipo']];
+const page = (req, title, body) => layout(title, NAV, body, { msg: req.query.msg, err: req.query.err });
+const back = (res, path, key, text) => res.redirect(`${path}?${key}=${encodeURIComponent(text)}`);
 
 r.get('/admin', (req, res) => {
   const q = (sql) => db.prepare(sql).get();
-  const today = q("SELECT COALESCE(SUM(amount),0) s, COUNT(*) n FROM payments WHERE status='paid' AND date(paid_at)=date('now')");
-  const month = q("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE status='paid' AND strftime('%Y-%m',paid_at)=strftime('%Y-%m','now')");
-  const total = q("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE status='paid'");
-  const active = q("SELECT COUNT(*) n FROM vouchers WHERE status='active'");
-  const unused = q("SELECT COUNT(*) n FROM vouchers WHERE status='unused'");
-  const recent = db.prepare(`SELECT p.*, k.name pkg FROM payments p JOIN packages k ON k.id=p.package_id ORDER BY p.id DESC LIMIT 10`).all();
-  res.send(layout('Dashibodi', `<div class="grid">
-<div class="stat">Mapato leo<b>${money(today.s)}</b>${today.n} malipo</div>
-<div class="stat">Mwezi huu<b>${money(month.s)}</b></div><div class="stat">Jumla<b>${money(total.s)}</b></div>
-<div class="stat">Watumiaji hai<b>${active.n}</b></div><div class="stat">Vocha ambazo hazijatumika<b>${unused.n}</b></div></div>
-<section><h3>Malipo ya karibuni</h3>${paymentsTable(recent)}</section>`));
+  const today = q("SELECT COALESCE(SUM(amount),0) s, COALESCE(SUM(fee),0) f, COUNT(*) n FROM payments WHERE status='paid' AND date(paid_at)=date('now')");
+  const month = q("SELECT COALESCE(SUM(amount),0) s, COALESCE(SUM(fee),0) f FROM payments WHERE status='paid' AND strftime('%Y-%m',paid_at)=strftime('%Y-%m','now')");
+  const owed = q('SELECT COALESCE(SUM(amount),0) s FROM ledger').s;              // salio la wamiliki wote (bado hawajatoa)
+  const pend = q("SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM withdrawals WHERE status='pending'");
+  const paidOut = q("SELECT COALESCE(SUM(amount),0) s FROM withdrawals WHERE status='paid'").s;
+  const ops = q("SELECT COUNT(*) n FROM operators").n;
+  res.send(page(req, 'Muhtasari wa Platform', `<div class="grid">
+<div class="stat">Mauzo leo<b>${money(today.s)}</b>${today.n} malipo · ada ${money(today.f)}</div>
+<div class="stat">Mauzo mwezi huu<b>${money(month.s)}</b>ada yako ${money(month.f)}</div>
+<div class="stat hl">Maombi ya kutoa yanayosubiri<b>${pend.n}</b>${money(pend.s)} · <a href="/admin/withdrawals" style="color:#fff">Shughulikia →</a></div>
+<div class="stat">Salio la wamiliki (deni)<b>${money(owed)}</b>linapaswa kuwepo kwenye akaunti yako</div>
+<div class="stat">Zilizolipwa kwa wamiliki<b>${money(paidOut)}</b></div><div class="stat">Wamiliki<b>${ops}</b></div></div>
+<p class="muted">Pesa za kusubiri kutolewa (${money(pend.s)}) tayari zimeondolewa kwenye salio la wamiliki; hakikisha akaunti ya AzamPay/Selcom ina angalau
+${money(owed + pend.s)}.</p>`));
 });
 
-function paymentsTable(rows) {
-  return table(['Ref', 'Simu', 'Kifurushi', 'Kiasi', 'Hali', 'Vocha', 'Muda'], rows.map((p) => `<tr><td>${esc(p.reference)}</td><td>${esc(p.phone)}</td>
-<td>${esc(p.pkg)}</td><td>${money(p.amount)}</td><td class="${p.status === 'paid' ? 'ok' : p.status === 'failed' ? 'bad' : ''}">${esc(p.status)}</td>
-<td><code>${esc(p.voucher_code || '')}</code></td><td>${esc(p.created_at)}</td></tr>`));
-}
-
-// ---- Vifurushi
-r.get('/admin/packages', (req, res) => {
-  const rows = db.prepare('SELECT * FROM packages ORDER BY active DESC, price').all();
-  res.send(layout('Vifurushi', `<section><form method="POST">
-<input name="name" placeholder="Jina (mf. Saa 24)" required> <input name="price" type="number" placeholder="Bei" required>
-<input name="duration_minutes" type="number" placeholder="Muda (dakika)" required> <input name="data_mb" type="number" placeholder="Data MB (hiari)">
-<input name="rate_limit" placeholder="Kasi mf. 2M/2M (hiari)"> <button>Ongeza</button></form></section>
-<section>${table(['Jina', 'Bei', 'Dakika', 'Data MB', 'Kasi', 'Hali', ''], rows.map((p) => `<tr><td>${esc(p.name)}</td><td>${money(p.price)}</td>
-<td>${p.duration_minutes}</td><td>${p.data_mb ?? '∞'}</td><td>${esc(p.rate_limit || '')}</td><td>${p.active ? 'Hai' : 'Imezimwa'}</td>
-<td><form class="inline" method="POST" action="/admin/packages/${p.id}/toggle"><button>${p.active ? 'Zima' : 'Washa'}</button></form></td></tr>`))}</section>`));
+// ---- Maombi ya kutoa pesa
+r.get('/admin/withdrawals', (req, res) => {
+  const status = ['pending', 'paid', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+  const rows = db.prepare(`SELECT w.*, o.business_name, o.phone op_phone FROM withdrawals w JOIN operators o ON o.id=w.operator_id
+                           WHERE w.status=? ORDER BY w.id ${status === 'pending' ? 'ASC' : 'DESC'} LIMIT 300`).all(status);
+  res.send(page(req, 'Maombi ya kutoa pesa', `<p>Chuja: <a href="?status=pending">Yanayosubiri</a> · <a href="?status=paid">Yaliyolipwa</a> · <a href="?status=rejected">Yaliyokataliwa</a></p>
+<section>${table(['#', 'Tarehe', 'Mmiliki', 'Kiasi cha kutuma', 'Kwenda', 'Hali', status === 'pending' ? 'Hatua' : 'Reference / Maelezo'], rows.map((w) => `<tr>
+<td>${w.id}</td><td>${esc(w.created_at)}</td><td>${esc(w.business_name)}<br><span class="muted">${esc(w.op_phone)}</span></td>
+<td><b>${money(w.amount)}</b>${w.fee ? `<br><span class="muted">ada ${money(w.fee)}</span>` : ''}</td>
+<td>${w.method === 'bank' ? '🏦' : '📱'} <b>${esc(w.provider)}</b><br><code>${esc(w.account_number)}</code><br>${esc(w.account_name)}</td>
+<td class="${statusClass(w.status)}">${esc(w.status)}</td><td>${w.status === 'pending' ? `
+<form method="POST" action="/admin/withdrawals/${w.id}/paid"><input name="payout_ref" placeholder="Namba ya muamala uliotuma" required> <button class="ok">Nimelipa</button></form>
+<form method="POST" action="/admin/withdrawals/${w.id}/reject" onsubmit="return confirm('Kataa na kurudisha pesa kwenye wallet?')" style="margin-top:6px">
+<input name="note" placeholder="Sababu"> <button class="danger">Kataa</button></form>` : `${esc(w.payout_ref || '')} ${esc(w.admin_note || '')}<br><span class="muted">${esc(w.processed_at || '')}</span>`}</td></tr>`))}</section>`));
 });
-r.post('/admin/packages', (req, res) => {
-  const b = req.body;
-  db.prepare('INSERT INTO packages (name, price, duration_minutes, data_mb, rate_limit) VALUES (?,?,?,?,?)')
-    .run(b.name, Number(b.price), Number(b.duration_minutes), b.data_mb ? Number(b.data_mb) : null, b.rate_limit || null);
-  res.redirect('/admin/packages');
+r.post('/admin/withdrawals/:id/paid', (req, res) => {
+  try { wallet.markPaid(req.params.id, req.body.payout_ref, req.body.note); back(res, '/admin/withdrawals', 'msg', `Ombi #${req.params.id} limewekwa kama limelipwa`); }
+  catch (e) { back(res, '/admin/withdrawals', 'err', e.message); }
 });
-r.post('/admin/packages/:id/toggle', (req, res) => {
-  db.prepare('UPDATE packages SET active = 1 - active WHERE id=?').run(Number(req.params.id));
-  res.redirect('/admin/packages');
+r.post('/admin/withdrawals/:id/reject', (req, res) => {
+  try { wallet.reject(req.params.id, req.body.note); back(res, '/admin/withdrawals', 'msg', `Ombi #${req.params.id} limekataliwa, pesa zimerudishwa`); }
+  catch (e) { back(res, '/admin/withdrawals', 'err', e.message); }
 });
 
-// ---- Routers
-const sampleConfig = {
-  mikrotik: { host: 'https://192.168.88.1', user: 'api-user', pass: 'siri', profile: 'default', insecure: true },
-  omada: { controller: 'https://192.168.0.2:8043', operator: 'hotspot-operator', password: 'siri', insecure: true },
-  ruijie: { loginUrl: 'http://192.168.110.1/portal/login', userField: 'username', passField: 'password', method: 'POST' },
-};
-r.get('/admin/routers', (req, res) => {
-  const rows = db.prepare('SELECT * FROM routers ORDER BY id').all();
-  res.send(layout('Routers', `<section><form method="POST">
-<input name="name" placeholder="Jina (mf. Tawi la Kariakoo)" required>
-<select name="vendor" id="vendor"><option>mikrotik</option><option>omada</option><option>ruijie</option></select>
-<select name="mode"><option value="api">api</option><option value="radius">radius</option></select><br><br>
-<textarea name="config" id="cfg" rows="7" cols="70">${esc(JSON.stringify(sampleConfig.mikrotik, null, 2))}</textarea><br><button>Ongeza Router</button></form>
-<script>const s=${JSON.stringify(sampleConfig)};vendor.onchange=()=>cfg.value=JSON.stringify(s[vendor.value],null,2)</script>
-<p>${req.query.msg ? esc(req.query.msg) : ''}</p></section>
-<section>${table(['ID', 'Jina', 'Aina', 'Mode', 'Portal URL', ''], rows.map((x) => `<tr><td>${x.id}</td><td>${esc(x.name)}</td><td>${x.vendor}</td><td>${x.mode}</td>
-<td><code>${esc(config.publicUrl)}/portal/${x.id}</code></td><td>
-<form class="inline" method="POST" action="/admin/routers/${x.id}/test"><button>Jaribu</button></form>
-<form class="inline" method="POST" action="/admin/routers/${x.id}/delete" onsubmit="return confirm('Futa?')"><button class="danger">Futa</button></form></td></tr>`))}</section>`));
+// ---- Wamiliki
+r.get('/admin/operators', (req, res) => {
+  const rows = db.prepare(`SELECT o.*, (SELECT COALESCE(SUM(amount),0) FROM ledger l WHERE l.operator_id=o.id) balance,
+    (SELECT COALESCE(SUM(amount),0) FROM payments p WHERE p.operator_id=o.id AND p.status='paid') sales,
+    (SELECT COUNT(*) FROM routers x WHERE x.operator_id=o.id) routers FROM operators o ORDER BY o.id DESC`).all();
+  res.send(page(req, 'Wamiliki', `<section>${table(['#', 'Biashara', 'Mmiliki', 'Simu', 'Routers', 'Mauzo', 'Salio', 'Ada %', 'Hali', ''], rows.map((o) => `<tr>
+<td>${o.id}</td><td>${esc(o.business_name)}</td><td>${esc(o.owner_name)}</td><td>${esc(o.phone)}</td><td>${o.routers}</td><td>${money(o.sales)}</td><td><b>${money(o.balance)}</b></td>
+<td><form class="inline" method="POST" action="/admin/operators/${o.id}/fee"><input name="fee_pct" type="number" step="0.1" min="0" max="100" style="width:70px"
+value="${o.fee_pct ?? ''}" placeholder="${config.wallet.feePct}"> <button>Hifadhi</button></form></td>
+<td class="${statusClass(o.status)}">${o.status}</td><td><form class="inline" method="POST" action="/admin/operators/${o.id}/toggle">
+<button class="${o.status === 'active' ? 'danger' : 'ok'}">${o.status === 'active' ? 'Simamisha' : 'Washa'}</button></form></td></tr>`))}</section>
+<p class="muted">Ada tupu = asilimia ya kawaida (${config.wallet.feePct}%). Kusimamisha mmiliki kunazuia kuingia na kuuza kwenye portal zake.</p>`));
 });
-r.post('/admin/routers', (req, res) => {
-  let cfg; try { cfg = JSON.parse(req.body.config || '{}'); } catch { return res.redirect('/admin/routers?msg=' + encodeURIComponent('Config si JSON sahihi')); }
-  db.prepare('INSERT INTO routers (name, vendor, mode, config) VALUES (?,?,?,?)').run(req.body.name, req.body.vendor, req.body.mode || 'api', JSON.stringify(cfg));
-  res.redirect('/admin/routers');
+r.post('/admin/operators/:id/fee', (req, res) => {
+  const v = req.body.fee_pct === '' ? null : Number(req.body.fee_pct);
+  if (v !== null && !(v >= 0 && v <= 100)) return back(res, '/admin/operators', 'err', 'Ada iwe kati ya 0 na 100');
+  db.prepare('UPDATE operators SET fee_pct=? WHERE id=?').run(v, Number(req.params.id));
+  back(res, '/admin/operators', 'msg', 'Ada imehifadhiwa (inatumika kwa malipo mapya)');
 });
-r.post('/admin/routers/:id/test', async (req, res) => {
-  const x = routers.load(req.params.id);
-  let msg; try { msg = '✅ ' + await x.adapter.test(x); } catch (e) { msg = '❌ ' + e.message; }
-  res.redirect('/admin/routers?msg=' + encodeURIComponent(msg));
-});
-r.post('/admin/routers/:id/delete', (req, res) => {
-  db.prepare('DELETE FROM routers WHERE id=?').run(Number(req.params.id));
-  res.redirect('/admin/routers');
+r.post('/admin/operators/:id/toggle', (req, res) => {
+  db.prepare("UPDATE operators SET status = CASE status WHEN 'active' THEN 'suspended' ELSE 'active' END WHERE id=?").run(Number(req.params.id));
+  db.prepare('DELETE FROM sessions WHERE operator_id=?').run(Number(req.params.id));
+  res.redirect('/admin/operators');
 });
 
-// ---- Vocha
-r.get('/admin/vouchers', (req, res) => {
-  const pkgs = db.prepare('SELECT * FROM packages WHERE active=1').all();
-  const status = ['unused', 'active', 'expired'].includes(req.query.status) ? req.query.status : null;
-  const rows = db.prepare(`SELECT v.*, p.name pkg FROM vouchers v JOIN packages p ON p.id=v.package_id ${status ? 'WHERE v.status=?' : ''} ORDER BY v.created_at DESC LIMIT 300`).all(...(status ? [status] : []));
-  res.send(layout('Vocha', `<section><form method="POST"><select name="package_id">${pkgs.map((p) => `<option value="${p.id}">${esc(p.name)} - ${money(p.price)}</option>`).join('')}</select>
-<input name="count" type="number" value="10" min="1" max="500"> <button>Tengeneza vocha</button></form>
-<p>Chuja: <a href="?">Zote</a> · <a href="?status=unused">Hazijatumika</a> · <a href="?status=active">Hai</a> · <a href="?status=expired">Zimeisha</a></p></section>
-<section>${table(['Code', 'Kifurushi', 'Hali', 'Chanzo', 'MAC', 'Ilianza', 'Inaisha', 'Data iliyotumika'], rows.map((v) => `<tr><td><code>${v.code}</code></td><td>${esc(v.pkg)}</td>
-<td>${v.status}</td><td>${v.source}</td><td>${esc(v.mac || '')}</td><td>${esc(v.activated_at || '')}</td><td>${esc(v.expires_at || '')}</td>
-<td>${(v.bytes_used / 1048576).toFixed(1)} MB</td></tr>`))}</section>`));
-});
-r.post('/admin/vouchers', (req, res) => {
-  const n = Math.min(500, Math.max(1, Number(req.body.count) || 1));
-  for (let i = 0; i < n; i++) vouchers.create(Number(req.body.package_id), 'manual');
-  res.redirect('/admin/vouchers?status=unused');
-});
-
-// ---- Malipo
+// ---- Malipo yote
 r.get('/admin/payments', (req, res) => {
-  const rows = db.prepare('SELECT p.*, k.name pkg FROM payments p JOIN packages k ON k.id=p.package_id ORDER BY p.id DESC LIMIT 300').all();
-  res.send(layout('Malipo', `<section>${paymentsTable(rows)}</section>`));
+  const rows = db.prepare(`SELECT p.*, k.name pkg, o.business_name FROM payments p JOIN packages k ON k.id=p.package_id
+                           LEFT JOIN operators o ON o.id=p.operator_id ORDER BY p.id DESC LIMIT 300`).all();
+  res.send(page(req, 'Malipo yote', `<section>${table(['Ref', 'Mmiliki', 'Simu', 'Kifurushi', 'Kiasi', 'Ada', 'Hali', 'Muda'], rows.map((p) => `<tr>
+<td>${esc(p.reference)}</td><td>${esc(p.business_name || '')}</td><td>${esc(p.phone)}</td><td>${esc(p.pkg)}</td><td>${money(p.amount)}</td>
+<td>${p.fee !== null ? money(p.fee) : ''}</td><td class="${statusClass(p.status)}">${esc(p.status)}</td><td>${esc(p.created_at)}</td></tr>`))}</section>`));
 });
 
 module.exports = r;

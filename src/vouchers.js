@@ -10,11 +10,14 @@ function newCode(len = 8) {
   return s;
 }
 
+// Vocha ni ya mmiliki wa kifurushi
 function create(packageId, source = 'manual') {
+  const pkg = db.prepare('SELECT operator_id FROM packages WHERE id=?').get(packageId);
+  if (!pkg) throw new Error('Kifurushi hakipo');
   for (let i = 0; i < 5; i++) {
     const code = newCode();
     try {
-      db.prepare('INSERT INTO vouchers (code, package_id, source) VALUES (?,?,?)').run(code, packageId, source);
+      db.prepare('INSERT INTO vouchers (code, package_id, source, operator_id) VALUES (?,?,?,?)').run(code, packageId, source, pkg.operator_id);
       return code;
     } catch (e) { if (!String(e.message).includes('UNIQUE')) throw e; }
   }
@@ -32,9 +35,10 @@ function isExpired(v) {
 }
 
 // Inawasha vocha (kama haijawahi kutumika) na kurudisha muda uliobaki kwa sekunde.
-function activate(code, { mac, routerId } = {}) {
+// operatorId: vocha inatumika tu kwenye routers za mmiliki wake
+function activate(code, { mac, routerId, operatorId } = {}) {
   const v = get(code);
-  if (!v) return { ok: false, error: 'Vocha haipo' };
+  if (!v || (operatorId && v.operator_id !== operatorId)) return { ok: false, error: 'Vocha haipo' };
   if (isExpired(v)) {
     db.prepare("UPDATE vouchers SET status='expired' WHERE code=?").run(v.code);
     return { ok: false, error: 'Vocha imeisha muda' };

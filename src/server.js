@@ -10,7 +10,8 @@ app.use(express.json());
 app.use(require('./routes/portal'));
 app.use(require('./routes/payments'));
 app.use(require('./routes/admin'));
-app.get('/', (req, res) => res.redirect('/admin'));
+app.use(require('./routes/operator'));
+app.get('/', (req, res) => res.redirect('/dashboard'));
 
 // Kila dakika: vocha zilizoisha muda -> expired, na kumtoa mteja kwenye router (MikroTik api mode)
 async function expireJob() {
@@ -31,5 +32,5 @@ if (config.radius.secret === 'testing123') weak.push('RADIUS_SECRET');
 if (config.callbackSecret === 'badilisha-siri-hii') weak.push('CALLBACK_SECRET');
 if (weak.length) console.warn(`⚠️  ONYO: badilisha ${weak.join(', ')} kwenye .env kabla ya kutumia mfumo kazini`);
 
-app.listen(config.port, () => console.log(`WiFi Billing: ${config.publicUrl} (port ${config.port}) · admin: /admin`));
+app.listen(config.port, () => console.log(`WiFi Billing: port ${config.port} · wamiliki: /register /dashboard · platform admin: /admin`));
 if (config.radius.enabled) require('./radius').start();

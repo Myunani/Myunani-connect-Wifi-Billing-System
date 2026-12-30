@@ -19,6 +19,12 @@ module.exports = {
   callbackSecret: env.CALLBACK_SECRET || 'badilisha-siri-hii',
   currency: env.CURRENCY || 'TZS',
   admin: { user: env.ADMIN_USER || 'admin', pass: env.ADMIN_PASS || 'admin123' },
+  wallet: {
+    feePct: Number(env.PLATFORM_FEE_PCT ?? 10),           // asilimia ya platform kwa kila malipo
+    minWithdrawal: Number(env.MIN_WITHDRAWAL ?? 5000),
+    withdrawalFee: Number(env.WITHDRAWAL_FEE ?? 0),        // ada ya kudumu kwa kila ombi
+    autoPayout: env.AUTO_PAYOUT === 'true',                // (bado) - malipo yanaidhinishwa na admin kwa mkono
+  },
   radius: {
     enabled: env.RADIUS_ENABLED !== 'false',
     authPort: Number(env.RADIUS_AUTH_PORT || 1812),

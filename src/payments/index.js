@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const config = require('../config');
 const db = require('../db');
 const vouchers = require('../vouchers');
+const wallet = require('../wallet');
 
 const providers = { mock: require('./mock'), azampay: require('./azampay'), selcom: require('./selcom'), mpesa_daraja: require('./mpesa_daraja') };
 const provider = () => providers[config.payment.provider] || providers.mock;
@@ -13,14 +14,18 @@ function normalizePhone(p) {
 }
 
 async function start({ phone, packageId, routerId, ctx, network }) {
-  const pkg = db.prepare('SELECT * FROM packages WHERE id=? AND active=1').get(Number(packageId));
+  const router = db.prepare('SELECT operator_id FROM routers WHERE id=?').get(Number(routerId));
+  if (!router) throw new Error('Router haipo');
+  const op = db.prepare("SELECT status FROM operators WHERE id=?").get(router.operator_id);
+  if (!op || op.status !== 'active') throw new Error('Huduma haipatikani kwa sasa');
+  const pkg = db.prepare('SELECT * FROM packages WHERE id=? AND active=1 AND operator_id=?').get(Number(packageId), router.operator_id);
   if (!pkg) throw new Error('Kifurushi hakipo');
   const reference = 'WF' + Date.now().toString(36).toUpperCase() + crypto.randomBytes(2).toString('hex').toUpperCase();
   const p = provider();
   const ph = normalizePhone(phone);
   if (ph.length < 10) throw new Error('Namba ya simu si sahihi');
-  const info = db.prepare(`INSERT INTO payments (reference, phone, amount, package_id, router_id, provider, client_ctx)
-              VALUES (?,?,?,?,?,?,?)`).run(reference, ph, pkg.price, pkg.id, routerId || null, p.name, JSON.stringify(ctx || {}));
+  const info = db.prepare(`INSERT INTO payments (reference, phone, amount, package_id, router_id, operator_id, provider, client_ctx)
+              VALUES (?,?,?,?,?,?,?,?)`).run(reference, ph, pkg.price, pkg.id, Number(routerId), router.operator_id, p.name, JSON.stringify(ctx || {}));
   try {
     const r = await p.initiate({ reference, phone: ph, amount: pkg.price, network: network || undefined }, complete);
     db.prepare('UPDATE payments SET provider_ref=? WHERE reference=?').run(r.providerRef, reference);
@@ -43,8 +48,13 @@ function complete({ reference, providerRef, success, amount, pending, receipt })
   }
   if (receipt) db.prepare('UPDATE payments SET provider_ref=COALESCE(provider_ref, ?) WHERE id=?').run(String(receipt), pay.id);
   if (!success) { db.prepare("UPDATE payments SET status='failed' WHERE id=?").run(pay.id); return pay; }
-  const code = vouchers.create(pay.package_id, 'payment');
-  db.prepare("UPDATE payments SET status='paid', paid_at=CURRENT_TIMESTAMP, voucher_code=? WHERE id=? AND status='pending'").run(code, pay.id);
+  // Vocha + salio la mmiliki vinaandikwa pamoja (transaction moja), na mara moja tu
+  try { db.tx(() => {
+    const code = vouchers.create(pay.package_id, 'payment');
+    const r = db.prepare("UPDATE payments SET status='paid', paid_at=CURRENT_TIMESTAMP, voucher_code=? WHERE id=? AND status='pending'").run(code, pay.id);
+    if (!r.changes) throw new Error('already-paid');
+    wallet.creditSale(pay);
+  }); } catch (e) { if (e.message !== 'already-paid') throw e; }
   return db.prepare('SELECT * FROM payments WHERE id=?').get(pay.id);
 }
 

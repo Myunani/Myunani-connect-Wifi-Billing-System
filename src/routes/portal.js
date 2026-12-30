@@ -25,7 +25,7 @@ r.get('/portal/:routerId', (req, res) => {
   const router = routers.load(req.params.routerId);
   if (!router) return res.status(404).send('Router haijasajiliwa');
   const ctx = router.adapter.parsePortalParams(req.query, router);
-  const pkgs = db.prepare('SELECT * FROM packages WHERE active=1 ORDER BY price').all();
+  const pkgs = db.prepare('SELECT * FROM packages WHERE active=1 AND operator_id=? ORDER BY price').all(router.operator_id);
   res.send(page(router, pkgs, encCtx(ctx), req.query.error));
 });
 
@@ -47,7 +47,7 @@ r.post('/portal/:routerId/connect', async (req, res) => {
   if (!router) return res.status(404).send('Router haijasajiliwa');
   const ctx = decCtx(req.body.ctx);
   const back = (msg) => res.redirect(`/portal/${router.id}?error=${encodeURIComponent(msg)}`);
-  const act = vouchers.activate(req.body.code, { mac: ctx.mac, routerId: router.id });
+  const act = vouchers.activate(req.body.code, { mac: ctx.mac, routerId: router.id, operatorId: router.operator_id });
   if (!act.ok) return back(act.error);
   try {
     const out = await router.adapter.authorize(router, { voucher: act.voucher, secondsLeft: act.secondsLeft, ctx });
@@ -82,8 +82,8 @@ function page(router, pkgs, ctx, error) {
 <b>${esc(p.name)}</b><br><span class="muted">${fmtDuration(p.duration_minutes)}${p.data_mb ? ` · ${p.data_mb >= 1024 ? p.data_mb / 1024 + 'GB' : p.data_mb + 'MB'}` : ' · Bila kikomo'}</span></span>
 <b>${config.currency} ${p.price.toLocaleString()}</b></label>`).join('');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(config.businessName)}</title>${style()}</head><body>
-<div class="card"><h1>${esc(config.businessName)}</h1>
+<title>${esc(router.business_name || config.businessName)}</title>${style()}</head><body>
+<div class="card"><h1>${esc(router.business_name || config.businessName)}</h1>
 ${error ? `<p class="err">${esc(error)}</p>` : ''}
 <form id="pay">${items}
 <input type="tel" name="phone" placeholder="Namba ya simu (mf. 0712345678)" required>

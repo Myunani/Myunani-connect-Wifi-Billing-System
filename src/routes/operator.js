@@ -26,7 +26,10 @@ r.get('/register', (req, res) => res.send(authPage('Jisajili', `<form method="PO
 <input name="phone" type="tel" placeholder="Namba ya simu (mf. 0712345678)" required>
 <input name="email" type="email" placeholder="Barua pepe (hiari)">
 <input name="password" type="password" placeholder="Nenosiri (angalau herufi 8)" minlength="8" required>
-<button>Jisajili</button></form><p class="muted">Una akaunti? <a href="/login">Ingia</a></p>`, req.query.err)));
+<button>Jisajili</button></form>
+<p class="muted">✅ Mfumo wa billing ni <b>bure</b>: hakuna ada ya mwezi wala ya kujisajili. Makato ya
+${config.wallet.gatewayFeePct + config.wallet.feePct}% tu kwa kila muamala, kabla pesa hazijaingia kwenye wallet yako.</p>
+<p class="muted">Una akaunti? <a href="/login">Ingia</a></p>`, req.query.err)));
 
 r.post('/register', (req, res) => {
   const b = req.body;
@@ -70,17 +73,17 @@ r.use('/dashboard', auth.requireOperator);
 r.get('/dashboard', (req, res) => {
   const id = req.operator.id;
   const q = (sql) => db.prepare(sql).get(id);
-  const today = q("SELECT COALESCE(SUM(amount),0) s, COALESCE(SUM(net),0) n, COUNT(*) c FROM payments WHERE operator_id=? AND status='paid' AND date(paid_at)=date('now')");
+  const today = q("SELECT COALESCE(SUM(net),0) n, COUNT(*) c FROM payments WHERE operator_id=? AND status='paid' AND date(paid_at)=date('now')");
   const month = q("SELECT COALESCE(SUM(net),0) n FROM payments WHERE operator_id=? AND status='paid' AND strftime('%Y-%m',paid_at)=strftime('%Y-%m','now')");
   const active = q("SELECT COUNT(*) n FROM vouchers WHERE operator_id=? AND status='active'");
   const pending = q("SELECT COALESCE(SUM(amount),0) s FROM withdrawals WHERE operator_id=? AND status='pending'");
   res.send(page(req, `Karibu, ${req.operator.business_name}`, `<div class="grid">
 <div class="stat hl">Salio la wallet<b>${money(wallet.balance(id))}</b><a href="/dashboard/wallet" style="color:#fff">Toa pesa →</a></div>
-<div class="stat">Mauzo leo<b>${money(today.s)}</b>${today.c} malipo · unapata ${money(today.n)}</div>
-<div class="stat">Mapato mwezi huu<b>${money(month.n)}</b>baada ya ada</div>
+<div class="stat">Mapato leo<b>${money(today.n)}</b>${today.c} malipo</div>
+<div class="stat">Mapato mwezi huu<b>${money(month.n)}</b></div>
 <div class="stat">Watumiaji hai<b>${active.n}</b></div>
 <div class="stat">Maombi ya kutoa yanayosubiri<b>${money(pending.s)}</b></div></div>
-<p class="muted">Ada ya platform: ${req.operator.fee_pct ?? config.wallet.feePct}% kwa kila malipo ya mteja.</p>`));
+`));
 });
 
 // ---- Wallet
@@ -209,9 +212,8 @@ r.post('/dashboard/vouchers', (req, res) => {
 // ---- Malipo
 r.get('/dashboard/payments', (req, res) => {
   const rows = db.prepare('SELECT p.*, k.name pkg FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.operator_id=? ORDER BY p.id DESC LIMIT 300').all(req.operator.id);
-  res.send(page(req, 'Malipo', `<section>${table(['Ref', 'Simu', 'Kifurushi', 'Bei', 'Ada', 'Unapata', 'Hali', 'Vocha', 'Muda'], rows.map((p) => `<tr>
-<td>${esc(p.reference)}</td><td>${esc(p.phone)}</td><td>${esc(p.pkg)}</td><td>${money(p.amount)}</td><td>${p.fee !== null ? money(p.fee) : ''}</td>
-<td>${p.net !== null ? money(p.net) : ''}</td><td class="${statusClass(p.status)}">${esc(p.status)}</td><td><code>${esc(p.voucher_code || '')}</code></td><td>${esc(p.created_at)}</td></tr>`))}</section>`));
+  res.send(page(req, 'Malipo', `<section>${table(['Ref', 'Simu', 'Kifurushi', 'Kiasi', 'Hali', 'Vocha', 'Muda'], rows.map((p) => `<tr>
+<td>${esc(p.reference)}</td><td>${esc(p.phone)}</td><td>${esc(p.pkg)}</td><td>${p.net !== null ? money(p.net) : '–'}</td><td class="${statusClass(p.status)}">${esc(p.status)}</td><td><code>${esc(p.voucher_code || '')}</code></td><td>${esc(p.created_at)}</td></tr>`))}</section>`));
 });
 
 module.exports = r;

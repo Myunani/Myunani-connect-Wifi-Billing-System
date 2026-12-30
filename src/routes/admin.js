@@ -23,19 +23,23 @@ const back = (res, path, key, text) => res.redirect(`${path}?${key}=${encodeURIC
 
 r.get('/admin', (req, res) => {
   const q = (sql) => db.prepare(sql).get();
-  const today = q("SELECT COALESCE(SUM(amount),0) s, COALESCE(SUM(fee),0) f, COUNT(*) n FROM payments WHERE status='paid' AND date(paid_at)=date('now')");
-  const month = q("SELECT COALESCE(SUM(amount),0) s, COALESCE(SUM(fee),0) f FROM payments WHERE status='paid' AND strftime('%Y-%m',paid_at)=strftime('%Y-%m','now')");
+  const sums = "COALESCE(SUM(amount),0) s, COALESCE(SUM(gateway_fee),0) g, COALESCE(SUM(fee),0) f, COALESCE(SUM(net),0) net, COUNT(*) n FROM payments WHERE status='paid'";
+  const today = q(`SELECT ${sums} AND date(paid_at)=date('now')`);
+  const month = q(`SELECT ${sums} AND strftime('%Y-%m',paid_at)=strftime('%Y-%m','now')`);
   const owed = q('SELECT COALESCE(SUM(amount),0) s FROM ledger').s;              // salio la wamiliki wote (bado hawajatoa)
   const pend = q("SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM withdrawals WHERE status='pending'");
   const paidOut = q("SELECT COALESCE(SUM(amount),0) s FROM withdrawals WHERE status='paid'").s;
   const ops = q("SELECT COUNT(*) n FROM operators").n;
   res.send(page(req, 'Muhtasari wa Platform', `<div class="grid">
-<div class="stat">Mauzo leo<b>${money(today.s)}</b>${today.n} malipo · ada ${money(today.f)}</div>
-<div class="stat">Mauzo mwezi huu<b>${money(month.s)}</b>ada yako ${money(month.f)}</div>
-<div class="stat hl">Maombi ya kutoa yanayosubiri<b>${pend.n}</b>${money(pend.s)} · <a href="/admin/withdrawals" style="color:#fff">Shughulikia →</a></div>
+<div class="stat">Mauzo leo (jumla)<b>${money(today.s)}</b>${today.n} malipo</div>
+<div class="stat hl">Mapato yako leo<b>${money(today.f)}</b>gateway ${money(today.g)} · wauzaji ${money(today.net)}</div>
+<div class="stat">Mauzo mwezi huu<b>${money(month.s)}</b>gateway ${money(month.g)}</div>
+<div class="stat hl">Mapato yako mwezi huu<b>${money(month.f)}</b>wauzaji ${money(month.net)}</div>
+<div class="stat">Maombi ya kutoa yanayosubiri<b>${pend.n}</b>${money(pend.s)} · <a href="/admin/withdrawals">Shughulikia →</a></div>
 <div class="stat">Salio la wamiliki (deni)<b>${money(owed)}</b>linapaswa kuwepo kwenye akaunti yako</div>
 <div class="stat">Zilizolipwa kwa wamiliki<b>${money(paidOut)}</b></div><div class="stat">Wamiliki<b>${ops}</b></div></div>
-<p class="muted">Pesa za kusubiri kutolewa (${money(pend.s)}) tayari zimeondolewa kwenye salio la wamiliki; hakikisha akaunti ya AzamPay/Selcom ina angalau
+<p class="muted">Makato kwa kila muamala: gateway ${config.wallet.gatewayFeePct}% + platform ${config.wallet.feePct}% (GATEWAY_FEE_PCT, PLATFORM_FEE_PCT).
+Pesa za kusubiri kutolewa (${money(pend.s)}) tayari zimeondolewa kwenye salio la wamiliki; hakikisha akaunti ya AzamPay/Selcom ina angalau
 ${money(owed + pend.s)}.</p>`));
 });
 
@@ -68,13 +72,13 @@ r.get('/admin/operators', (req, res) => {
   const rows = db.prepare(`SELECT o.*, (SELECT COALESCE(SUM(amount),0) FROM ledger l WHERE l.operator_id=o.id) balance,
     (SELECT COALESCE(SUM(amount),0) FROM payments p WHERE p.operator_id=o.id AND p.status='paid') sales,
     (SELECT COUNT(*) FROM routers x WHERE x.operator_id=o.id) routers FROM operators o ORDER BY o.id DESC`).all();
-  res.send(page(req, 'Wamiliki', `<section>${table(['#', 'Biashara', 'Mmiliki', 'Simu', 'Routers', 'Mauzo', 'Salio', 'Ada %', 'Hali', ''], rows.map((o) => `<tr>
+  res.send(page(req, 'Wamiliki', `<section>${table(['#', 'Biashara', 'Mmiliki', 'Simu', 'Routers', 'Mauzo', 'Salio', 'Ada yetu %', 'Hali', ''], rows.map((o) => `<tr>
 <td>${o.id}</td><td>${esc(o.business_name)}</td><td>${esc(o.owner_name)}</td><td>${esc(o.phone)}</td><td>${o.routers}</td><td>${money(o.sales)}</td><td><b>${money(o.balance)}</b></td>
 <td><form class="inline" method="POST" action="/admin/operators/${o.id}/fee"><input name="fee_pct" type="number" step="0.1" min="0" max="100" style="width:70px"
 value="${o.fee_pct ?? ''}" placeholder="${config.wallet.feePct}"> <button>Hifadhi</button></form></td>
 <td class="${statusClass(o.status)}">${o.status}</td><td><form class="inline" method="POST" action="/admin/operators/${o.id}/toggle">
 <button class="${o.status === 'active' ? 'danger' : 'ok'}">${o.status === 'active' ? 'Simamisha' : 'Washa'}</button></form></td></tr>`))}</section>
-<p class="muted">Ada tupu = asilimia ya kawaida (${config.wallet.feePct}%). Kusimamisha mmiliki kunazuia kuingia na kuuza kwenye portal zake.</p>`));
+<p class="muted">Ada tupu = asilimia ya kawaida (${config.wallet.feePct}%), juu ya gateway ${config.wallet.gatewayFeePct}%. Kusimamisha mmiliki kunazuia kuingia na kuuza kwenye portal zake.</p>`));
 });
 r.post('/admin/operators/:id/fee', (req, res) => {
   const v = req.body.fee_pct === '' ? null : Number(req.body.fee_pct);
@@ -92,9 +96,9 @@ r.post('/admin/operators/:id/toggle', (req, res) => {
 r.get('/admin/payments', (req, res) => {
   const rows = db.prepare(`SELECT p.*, k.name pkg, o.business_name FROM payments p JOIN packages k ON k.id=p.package_id
                            LEFT JOIN operators o ON o.id=p.operator_id ORDER BY p.id DESC LIMIT 300`).all();
-  res.send(page(req, 'Malipo yote', `<section>${table(['Ref', 'Mmiliki', 'Simu', 'Kifurushi', 'Kiasi', 'Ada', 'Hali', 'Muda'], rows.map((p) => `<tr>
+  res.send(page(req, 'Malipo yote', `<section>${table(['Ref', 'Mmiliki', 'Simu', 'Kifurushi', 'Kiasi', 'Gateway', 'Mapato yetu', 'Muuzaji', 'Hali', 'Muda'], rows.map((p) => `<tr>
 <td>${esc(p.reference)}</td><td>${esc(p.business_name || '')}</td><td>${esc(p.phone)}</td><td>${esc(p.pkg)}</td><td>${money(p.amount)}</td>
-<td>${p.fee !== null ? money(p.fee) : ''}</td><td class="${statusClass(p.status)}">${esc(p.status)}</td><td>${esc(p.created_at)}</td></tr>`))}</section>`));
+<td>${p.gateway_fee !== null ? money(p.gateway_fee) : ''}</td><td>${p.fee !== null ? money(p.fee) : ''}</td><td>${p.net !== null ? money(p.net) : ''}</td><td class="${statusClass(p.status)}">${esc(p.status)}</td><td>${esc(p.created_at)}</td></tr>`))}</section>`));
 });
 
 module.exports = r;

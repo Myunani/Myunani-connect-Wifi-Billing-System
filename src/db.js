@@ -118,6 +118,7 @@ function addColumn(table, col, def) {
 for (const t of ['routers', 'packages', 'vouchers', 'payments']) addColumn(t, 'operator_id', 'INTEGER REFERENCES operators(id)');
 addColumn('payments', 'fee', 'INTEGER');
 addColumn('payments', 'net', 'INTEGER');
+addColumn('payments', 'gateway_fee', 'INTEGER');
 
 // Data ya toleo la zamani (bila mmiliki): ipewe mmiliki wa awali
 const orphans = ['routers', 'packages', 'vouchers', 'payments'].some((t) => db.prepare(`SELECT 1 FROM ${t} WHERE operator_id IS NULL LIMIT 1`).get());

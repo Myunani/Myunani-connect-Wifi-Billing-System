@@ -6,20 +6,23 @@ function balance(operatorId) {
   return db.prepare('SELECT COALESCE(SUM(amount),0) b FROM ledger WHERE operator_id=?').get(operatorId).b;
 }
 
-function feeFor(operator, amount) {
-  const pct = operator && operator.fee_pct !== null && operator.fee_pct !== undefined ? operator.fee_pct : config.wallet.feePct;
-  return Math.round((amount * pct) / 100);
+const platformPct = (operator) => (operator && operator.fee_pct !== null && operator.fee_pct !== undefined ? operator.fee_pct : config.wallet.feePct);
+
+// Makato ya muamala: gateway (gharama) + platform (mapato yetu). Muuzaji anapata kinachobaki.
+function deductions(operator, amount) {
+  const gateway = Math.round((amount * config.wallet.gatewayFeePct) / 100);
+  const platform = Math.round((amount * platformPct(operator)) / 100);
+  return { gateway, platform, net: Math.max(0, amount - gateway - platform) };
 }
 
-// Inaitwa ndani ya transaction ya malipo: inaongeza (bei - ada ya platform) kwenye wallet ya mmiliki
+// Inaitwa ndani ya transaction ya malipo: muuzaji anaongezewa kiasi halisi tu (baada ya makato yote)
 function creditSale(payment) {
   const op = db.prepare('SELECT * FROM operators WHERE id=?').get(payment.operator_id);
   if (!op) return;
-  const fee = feeFor(op, payment.amount);
-  const net = payment.amount - fee;
-  db.prepare('UPDATE payments SET fee=?, net=? WHERE id=?').run(fee, net, payment.id);
+  const d = deductions(op, payment.amount);
+  db.prepare('UPDATE payments SET gateway_fee=?, fee=?, net=? WHERE id=?').run(d.gateway, d.platform, d.net, payment.id);
   db.prepare("INSERT INTO ledger (operator_id, type, amount, payment_id, note) VALUES (?, 'sale', ?, ?, ?)")
-    .run(op.id, net, payment.id, `Malipo ${payment.reference} (${payment.amount} - ada ${fee})`);
+    .run(op.id, d.net, payment.id, `Mauzo ${payment.reference}`);
 }
 
 const BANKS = ['CRDB', 'NMB', 'NBC', 'Stanbic', 'Absa', 'Equity', 'Exim', 'DTB', 'Azania', 'TCB', 'KCB', 'Benki nyingine'];
@@ -71,4 +74,4 @@ function reject(id, note) {
   });
 }
 
-module.exports = { balance, feeFor, creditSale, requestWithdrawal, markPaid, reject, BANKS, NETWORKS };
+module.exports = { balance, deductions, platformPct, creditSale, requestWithdrawal, markPaid, reject, BANKS, NETWORKS };

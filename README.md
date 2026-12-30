@@ -26,20 +26,28 @@ Mmiliki wa WiFi: fungua `http://SEVA:3000/register`, jisajili, kisha **Routers**
 
 Seva inapaswa kufikiwa na wateja (kupitia walled garden) na kwa HTTPS kwenye intaneti ili callback ya malipo ifike.
 
-## Wallet na kutoa pesa
+## Wallet, makato na kutoa pesa
+**Billing ni bure kwa muuzaji**: hakuna ada ya mwezi wala ya kujisajili. Mapato ya platform yanatoka kwenye makato ya
+asilimia kwa kila muamala, yanayokatwa **kabla** pesa hazijaingia kwenye wallet ya muuzaji.
 ```
 Mteja analipa 1,000 ──► akaunti ya platform (AzamPay/Selcom)
-                         └─► wallet ya mmiliki: +900  (ada ya platform 10% = 100)
-Mmiliki anaomba kutoa 5,000 ──► salio linazuiliwa mara moja (−5,000)
+                         ├─ gateway 2%   =    20  (gharama ya AzamPay/Selcom)
+                         ├─ platform 5%  =    50  (mapato yako)
+                         └─ muuzaji      =   930  ← hiki tu ndicho anachokiona kwenye dashboard na wallet
+Muuzaji anaomba kutoa 5,000 ──► salio linazuiliwa mara moja (−5,000)
 Admin anatuma pesa (M-Pesa/benki) ──► "Nimelipa" + namba ya muamala   → paid
                                   └─► "Kataa" + sababu → pesa zinarudi kwenye wallet
 ```
-- Mipangilio (`.env`): `PLATFORM_FEE_PCT` (ada %, chaguo-msingi 10), `MIN_WITHDRAWAL` (5000), `WITHDRAWAL_FEE` (0).
-  Admin anaweza kumwekea mmiliki mmoja ada tofauti kwenye **Wamiliki**.
+- Mipangilio (`.env`): `GATEWAY_FEE_PCT` (2), `PLATFORM_FEE_PCT` (5), `MIN_WITHDRAWAL` (5000), `WITHDRAWAL_FEE` (0 = kutoa ni bure).
+  Weka `GATEWAY_FEE_PCT` sawa na kiwango halisi cha mkataba wako na AzamPay/Selcom.
+- Admin anaweza kumwekea muuzaji mmoja asilimia ya platform tofauti kwenye **Wamiliki** (gateway inabaki ileile).
+- Muuzaji anaona kiasi halisi tu (mauzo, malipo, taarifa ya miamala). Ukurasa wa usajili unaeleza kwamba billing ni bure
+  na kuna makato ya asilimia (jumla ya gateway + platform) kwa kila muamala.
+- Admin anaona kila muamala ukiwa umechanganuliwa: jumla, gateway, mapato yako, muuzaji.
 - Salio linatokana na **ledger** (kila muamala ni mstari mmoja, haubadilishwi). Kila malipo yanaingizwa mara moja tu,
   na maombi ya kutoa yanakaguliwa ndani ya transaction ili salio lisitumike mara mbili.
-- Vocha zinazotengenezwa na mmiliki (za kuuza kwa cash) hazipiti kwenye wallet.
-- Dashibodi ya admin inaonyesha **deni kwa wamiliki** (salio lao + maombi yanayosubiri): akaunti yako ya AzamPay/Selcom
+- Vocha zinazotengenezwa na muuzaji (za kuuza kwa cash) hazipiti kwenye wallet wala hazikatwi.
+- Dashibodi ya admin inaonyesha **deni kwa wauzaji** (salio lao + maombi yanayosubiri): akaunti yako ya AzamPay/Selcom
   inapaswa kuwa na angalau kiasi hicho.
 - Kwa sasa admin anatuma pesa kwa mkono kisha anaweka namba ya muamala. Kutuma pesa moja kwa moja kwa API
   (AzamPay disbursement) kunaweza kuongezwa baada ya kuthibitisha nyaraka zao rasmi.

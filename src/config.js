@@ -20,9 +20,11 @@ module.exports = {
   currency: env.CURRENCY || 'TZS',
   admin: { user: env.ADMIN_USER || 'admin', pass: env.ADMIN_PASS || 'admin123' },
   wallet: {
-    feePct: Number(env.PLATFORM_FEE_PCT ?? 10),           // asilimia ya platform kwa kila malipo
+    // Makato yanafanyika kabla pesa hazijaingia wallet ya muuzaji; muuzaji anaona kiasi halisi tu.
+    gatewayFeePct: Number(env.GATEWAY_FEE_PCT ?? 2),       // gharama ya AzamPay/Selcom kwa muamala
+    feePct: Number(env.PLATFORM_FEE_PCT ?? 5),             // mapato ya platform kwa muamala (hakuna ada ya mwezi)
     minWithdrawal: Number(env.MIN_WITHDRAWAL ?? 5000),
-    withdrawalFee: Number(env.WITHDRAWAL_FEE ?? 0),        // ada ya kudumu kwa kila ombi
+    withdrawalFee: Number(env.WITHDRAWAL_FEE ?? 0),        // ada ya kudumu kwa kila ombi (0 = bure)
     autoPayout: env.AUTO_PAYOUT === 'true',                // (bado) - malipo yanaidhinishwa na admin kwa mkono
   },
   radius: {

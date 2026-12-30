@@ -1,9 +1,7 @@
 // M-Pesa Daraja (Safaricom) - STK Push (Lipa Na M-Pesa Online)
-const config = require('../config');
-const { request } = require('../routers/http');
+const { request } = require('../../routers/http');
 
-const c = config.payment.daraja;
-
+function create(c, gw) {
 async function token() {
   const auth = Buffer.from(`${c.consumerKey}:${c.consumerSecret}`).toString('base64');
   const r = await request(`${c.baseUrl}/oauth/v1/generate?grant_type=client_credentials`, { insecure: false, headers: { Authorization: `Basic ${auth}` } });
@@ -16,8 +14,7 @@ function timestamp() {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-module.exports = {
-  name: 'mpesa_daraja',
+return {
   async initiate({ reference, phone, amount }) {
     const ts = timestamp();
     const r = await request(`${c.baseUrl}/mpesa/stkpush/v1/processrequest`, {
@@ -28,7 +25,7 @@ module.exports = {
         Timestamp: ts,
         TransactionType: 'CustomerPayBillOnline',
         Amount: amount, PartyA: phone, PartyB: c.shortcode, PhoneNumber: phone,
-        CallBackURL: `${config.publicUrl}/payments/callback/mpesa_daraja?key=${encodeURIComponent(config.callbackSecret)}`,
+        CallBackURL: gw.callbackUrl,
         AccountReference: reference, TransactionDesc: 'WiFi',
       },
     });
@@ -42,4 +39,13 @@ module.exports = {
     const receipt = ((cb.CallbackMetadata || {}).Item || []).find((i) => i.Name === 'MpesaReceiptNumber');
     return { providerRef: cb.CheckoutRequestID, success: cb.ResultCode === 0, receipt: receipt && receipt.Value };
   },
+};
+}
+
+module.exports = {
+  driver: 'mpesa_daraja',
+  label: 'M-Pesa Daraja STK Push (Kenya)',
+  canCheckStatus: false,
+  template: { baseUrl: 'https://sandbox.safaricom.co.ke', consumerKey: 'env:DARAJA_CONSUMER_KEY', consumerSecret: 'env:DARAJA_CONSUMER_SECRET', shortcode: '174379', passkey: 'env:DARAJA_PASSKEY' },
+  create,
 };

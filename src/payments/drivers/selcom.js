@@ -4,10 +4,8 @@
 //   1) POST /checkout/create-order-minimal   2) POST /checkout/wallet-payment {transid, order_id, msisdn}
 // Callback haiaminiwi peke yake: tunauliza Selcom hali ya order (/checkout/order-status) kabla ya kutoa vocha.
 const crypto = require('crypto');
-const config = require('../config');
-const { request } = require('../routers/http');
-
-const c = config.payment.selcom;
+const config = require('../../config');
+const { request } = require('../../routers/http');
 
 function timestamp() {
   // Mfano: 2026-12-18T11:05:09+03:00 (saa za Afrika Mashariki)
@@ -15,6 +13,7 @@ function timestamp() {
   return d.toISOString().slice(0, 19) + '+03:00';
 }
 
+function create(c, gw) {
 function headers(data) {
   const ts = timestamp();
   const keys = Object.keys(data);
@@ -38,13 +37,12 @@ async function call(method, path, data) {
 
 const ok = (j) => String(j.result || '').toUpperCase() === 'SUCCESS' || j.resultcode === '000';
 
-module.exports = {
-  name: 'selcom',
+return {
   async initiate({ reference, phone, amount }) {
     const order = await call('POST', '/checkout/create-order-minimal', {
       vendor: c.vendor, order_id: reference, buyer_email: c.buyerEmail, buyer_name: 'WiFi Customer',
       buyer_phone: phone, amount, currency: 'TZS', no_of_items: 1,
-      webhook: Buffer.from(`${config.publicUrl}/payments/callback/selcom?key=${encodeURIComponent(config.callbackSecret)}`).toString('base64'),
+      webhook: Buffer.from(gw.callbackUrl).toString('base64'),
       buyer_remarks: 'WiFi', merchant_remarks: reference,
     });
     if (!ok(order)) throw new Error(`Selcom order: ${order.message || JSON.stringify(order)}`);
@@ -66,4 +64,13 @@ module.exports = {
     if (['CANCELLED', 'REJECTED', 'USERCANCELLED', 'FAILED'].includes(st)) return { success: false };
     return { pending: true };
   },
+};
+}
+
+module.exports = {
+  driver: 'selcom',
+  label: 'Selcom Checkout (wallet pull)',
+  canCheckStatus: true,
+  template: { baseUrl: 'https://apigw.selcommobile.com/v1', apiKey: 'env:SELCOM_API_KEY', apiSecret: 'env:SELCOM_API_SECRET', vendor: 'env:SELCOM_VENDOR', buyerEmail: 'wifi@mfano.co.tz' },
+  create,
 };

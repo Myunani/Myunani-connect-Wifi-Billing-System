@@ -9,8 +9,8 @@ function balance(operatorId) {
 const platformPct = (operator) => (operator && operator.fee_pct !== null && operator.fee_pct !== undefined ? operator.fee_pct : config.wallet.feePct);
 
 // Makato ya muamala: gateway (gharama) + platform (mapato yetu). Muuzaji anapata kinachobaki.
-function deductions(operator, amount) {
-  const gateway = Math.round((amount * config.wallet.gatewayFeePct) / 100);
+function deductions(operator, amount, gatewayPct = config.wallet.gatewayFeePct) {
+  const gateway = Math.round((amount * gatewayPct) / 100);
   const platform = Math.round((amount * platformPct(operator)) / 100);
   return { gateway, platform, net: Math.max(0, amount - gateway - platform) };
 }
@@ -19,7 +19,8 @@ function deductions(operator, amount) {
 function creditSale(payment) {
   const op = db.prepare('SELECT * FROM operators WHERE id=?').get(payment.operator_id);
   if (!op) return;
-  const d = deductions(op, payment.amount);
+  const gw = payment.gateway_id && db.prepare('SELECT fee_pct FROM gateways WHERE id=?').get(payment.gateway_id);
+  const d = deductions(op, payment.amount, gw ? gw.fee_pct : config.wallet.gatewayFeePct);
   db.prepare('UPDATE payments SET gateway_fee=?, fee=?, net=? WHERE id=?').run(d.gateway, d.platform, d.net, payment.id);
   db.prepare("INSERT INTO ledger (operator_id, type, amount, payment_id, note) VALUES (?, 'sale', ?, ?, ?)")
     .run(op.id, d.net, payment.id, `Mauzo ${payment.reference}`);

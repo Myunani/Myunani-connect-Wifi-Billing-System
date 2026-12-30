@@ -6,6 +6,7 @@ const vouchers = require('../vouchers');
 const payments = require('../payments');
 const routers = require('../routers');
 const { esc } = require('../routers/common');
+const auth = require('../auth');
 
 const r = express.Router();
 
@@ -47,7 +48,11 @@ r.post('/portal/:routerId/connect', async (req, res) => {
   if (!router) return res.status(404).send('Router haijasajiliwa');
   const ctx = decCtx(req.body.ctx);
   const back = (msg) => res.redirect(`/portal/${router.id}?error=${encodeURIComponent(msg)}`);
-  const act = vouchers.activate(req.body.code, { mac: ctx.mac, routerId: router.id, operatorId: router.operator_id });
+  return connect(router, ctx, req.body.code, res, back);
+});
+
+async function connect(router, ctx, code, res, back) {
+  const act = vouchers.activate(code, { mac: ctx.mac, routerId: router.id, operatorId: router.operator_id });
   if (!act.ok) return back(act.error);
   try {
     const out = await router.adapter.authorize(router, { voucher: act.voucher, secondsLeft: act.secondsLeft, ctx });
@@ -57,6 +62,49 @@ r.post('/portal/:routerId/connect', async (req, res) => {
     console.error('[authorize]', router.vendor, e.message);
     return back('Imeshindwa kukuunganisha, jaribu tena. Vocha yako: ' + act.voucher.code);
   }
+}
+
+// Mteja amelipa lakini hakuunganishwa (aliondoka kwenye ukurasa, mtandao ulikatika, callback ilichelewa...)
+//  - kifaa kilekile (MAC ileile) + namba ya simu  -> anaunganishwa moja kwa moja
+//  - kifaa kingine                              -> lazima namba ya muamala (kutoka SMS ya M-Pesa/Airtel/Mixx)
+//  - malipo bado yanasubiri                     -> tunauliza gateway sasa hivi
+r.post('/portal/:routerId/recover', async (req, res) => {
+  const router = routers.load(req.params.routerId);
+  if (!router) return res.status(404).send('Router haijasajiliwa');
+  const ctx = decCtx(req.body.ctx);
+  const back = (msg) => res.redirect(`/portal/${router.id}?error=${encodeURIComponent(msg)}`);
+  const key = 'recover:' + req.ip;
+  if (auth.tooManyAttempts(key)) return back('Majaribio mengi. Subiri dakika 15.');
+  const phone = payments.normalizePhone(req.body.phone);
+  const receipt = String(req.body.receipt || '').trim().toUpperCase();
+  const rows = db.prepare(`SELECT * FROM payments WHERE phone=? AND operator_id=? AND created_at >= datetime('now','-2 days')
+                           ORDER BY id DESC LIMIT 10`).all(phone, router.operator_id);
+  if (!rows.length) { auth.recordFailure(key); return back('Hatukupata malipo ya namba hii ndani ya siku 2.'); }
+
+  const sameDevice = (p) => ctx.mac && vouchers.normMac(JSON.parse(p.client_ctx || '{}').mac) === vouchers.normMac(ctx.mac);
+  const receiptMatch = (p) => receipt && [p.receipt, p.provider_ref].some((x) => x && String(x).toUpperCase() === receipt);
+  const usable = (p) => { const v = p.voucher_code && vouchers.get(p.voucher_code); return v && !vouchers.isExpired(v); };
+
+  let paid = rows.find((p) => p.status === 'paid' && usable(p) && (sameDevice(p) || receiptMatch(p)));
+  if (!paid) {
+    // Malipo yaliyo wazi: uliza gateway sasa hivi
+    for (const p of rows.filter((x) => payments.OPEN.includes(x.status))) {
+      try {
+        const out = await payments.recheck(p.reference, 'customer');
+        if (out.payment && out.payment.status === 'paid' && (sameDevice(out.payment) || receiptMatch(out.payment))) { paid = out.payment; break; }
+      } catch (e) { console.error('[recover]', p.reference, e.message); }
+    }
+  }
+  if (!paid) {
+    auth.recordFailure(key);
+    const open = rows.some((x) => payments.OPEN.includes(x.status));
+    if (rows.some((p) => p.status === 'paid' && usable(p))) return back('Malipo yamepatikana lakini kwa kifaa kingine. Weka namba ya muamala kutoka kwenye SMS yako.');
+    return back(open
+      ? `Malipo yako bado yanahakikiwa. Jaribu tena baada ya dakika chache, au wasiliana nasi ukitaja: ${rows[0].reference}`
+      : 'Hatukupata malipo yaliyokamilika ya namba hii.');
+  }
+  req.body.code = paid.voucher_code;
+  return connect(router, ctx, paid.voucher_code, res, back);
 });
 
 function successPage(v, redirect) {
@@ -96,6 +144,11 @@ ${error ? `<p class="err">${esc(error)}</p>` : ''}
 <form id="connect" method="POST" action="/portal/${router.id}/connect">
 <input type="text" name="code" placeholder="Weka namba ya vocha" autocapitalize="characters" required>
 <input type="hidden" name="ctx" value="${ctx}"><button>Unganisha</button></form></div>
+<div class="card" id="recover"><h2>Umeshalipa lakini hujaunganishwa?</h2>
+<form method="POST" action="/portal/${router.id}/recover">
+<input type="tel" name="phone" id="rphone" placeholder="Namba ya simu uliyolipia" required>
+<input type="text" name="receipt" placeholder="Namba ya muamala kutoka SMS (kama unatumia kifaa kingine)" autocapitalize="characters">
+<input type="hidden" name="ctx" value="${ctx}"><button>Nipe intaneti yangu</button></form></div>
 <script>
 const msg = document.getElementById('msg');
 document.getElementById('pay').onsubmit = async (e) => {
@@ -114,7 +167,10 @@ document.getElementById('pay').onsubmit = async (e) => {
       const f = document.getElementById('connect'); f.code.value = s.code; setTimeout(() => f.submit(), 1500); return;
     }
     if (s.status === 'failed') { msg.textContent = 'Malipo hayakufanikiwa. Jaribu tena.'; btn.disabled = false; return; }
-    if (Date.now() - started > 180000) { msg.textContent = 'Muda umeisha. Kama umelipa, wasiliana nasi na namba ya kumbukumbu ' + r.reference; btn.disabled = false; return; }
+    if (Date.now() - started > 180000 || s.status === 'expired') {
+      msg.textContent = 'Bado hatujapokea uthibitisho. Kama umelipa, tumia "Umeshalipa lakini hujaunganishwa?" hapa chini. Kumbukumbu: ' + r.reference;
+      document.getElementById('rphone').value = e.target.phone.value; document.getElementById('recover').scrollIntoView(); btn.disabled = false; return;
+    }
     setTimeout(poll, 3000);
   };
   poll();

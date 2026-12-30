@@ -95,34 +95,66 @@ Config: `{"loginUrl":"http://192.168.110.1/portal/login","userField":"username",
 > Ndiyo maana yanapangwa kwenye config (`macParam`, `loginUrlParam`, `userField`, `passField`, `extraFields`, `passthrough`).
 > Thibitisha kwenye kifaa chako: angalia URL ambayo Ruijie inatuma mteja kwenye portal.
 
-## Malipo (Tanzania)
-Chagua kwa `PAYMENT_PROVIDER` kwenye `.env`. Mteja anapokea USSD push kwenye simu na kuweka PIN.
+## Gateways za malipo (nyingi kwa wakati mmoja)
+Gateway zote zinasimamiwa kwenye **`/admin/gateways`**. Unaweza kuwa na gateway nyingi zinazofanya kazi pamoja:
+- **Mitandao**: kila gateway inaweza kuhudumia mitandao fulani tu (mf. AzamPay kwa M-Pesa, Selcom kwa Airtel), au yote.
+- **Kipaumbele**: mfumo unachagua gateway ya kwanza inayofaa mtandao wa mteja (namba ndogo = kwanza).
+- **Failover**: gateway ikikataa ombi, inayofuata inajaribiwa. *Timeout haifanyiwi failover*, kwa sababu huenda ombi la PIN
+  lilishamfikia mteja na kujaribu gateway nyingine kunaweza kumkata mara mbili.
+- **Ada kwa kila gateway** (`fee_pct`): inatumika kwenye makato ya kila muamala badala ya `GATEWAY_FEE_PCT`.
+- **Callback URL kwa kila gateway**: `PUBLIC_URL/payments/callback/<code>?key=CALLBACK_SECRET` (inaonekana kwenye ukurasa).
+  Callback inayotoka gateway nyingine (si iliyoanzisha malipo) inakataliwa.
+- **Takwimu za siku 30** kwa kila gateway: maombi, yaliyolipwa, kiwango cha mafanikio.
+- **Siri**: andika `"env:JINA"` kwenye config ili ufunguo ubaki kwenye `.env`. Siri zilizoandikwa moja kwa moja zinafichwa (`********`).
 
-| Provider | Mitandao | Maelezo |
-|---|---|---|
-| `azampay` | M-Pesa, Mixx/Tigo Pesa, Airtel Money, HaloPesa, AzamPesa | Mtandao unatambuliwa kwa namba (au mteja anachagua) |
-| `selcom` | Mitandao yote | Kila callback inathibitishwa kwa kuuliza Selcom hali ya order |
-| `mock` | – | Majaribio: inakubali yenyewe baada ya sekunde 3 |
-| `mpesa_daraja` | M-Pesa Kenya | Safaricom STK Push |
+Mara ya kwanza seva inapoanza, gateway moja inatengenezwa kutoka `PAYMENT_PROVIDER` ya `.env` (code yake ni jina la
+driver, kwa hiyo callback URL za zamani kama `/payments/callback/azampay` zinaendelea kufanya kazi).
 
-**AzamPay**: jaza `AZAMPAY_APP_NAME`, `AZAMPAY_CLIENT_ID`, `AZAMPAY_CLIENT_SECRET`, `AZAMPAY_API_KEY` (kutoka
-developers.azampay.co.tz). Kwenye merchant portal ya AzamPay, sajili callback URL:
-`PUBLIC_URL/payments/callback/azampay?key=CALLBACK_SECRET`. Ukiwa tayari kwa production, badilisha
-`AZAMPAY_AUTH_URL=https://authenticator.azampay.co.tz` na `AZAMPAY_CHECKOUT_URL=https://checkout.azampay.co.tz`.
+| Driver | Mitandao | Ukaguzi wa hali | Maelezo |
+|---|---|---|---|
+| `azampay` | M-Pesa, Mixx/Tigo, Airtel, HaloPesa, AzamPesa | hapana | Callback + idhini ya admin |
+| `selcom` | Yote | **ndiyo** | Kila callback inathibitishwa kwa kuuliza Selcom |
+| `mpesa_daraja` | M-Pesa Kenya | hapana | STK Push |
+| `http` | Yoyote | ukiweka `status` | **Gateway yoyote ya REST bila code**: URL, headers, body na njia za JSON zinapangwa kwenye config |
+| `mock` | – | – | Majaribio |
 
-**Selcom**: jaza `SELCOM_API_KEY`, `SELCOM_API_SECRET`, `SELCOM_VENDOR` (till). Webhook inatumwa yenyewe kwenye kila order.
-Kama webhook haitafika, mfumo unauliza Selcom kila sekunde 30 kwa malipo yaliyosubiri (hadi dakika 15).
+### Kuongeza gateway mpya bila code (`http`)
+Kwenye `/admin/gateways` → *Ongeza gateway* → driver **Generic HTTP/REST**. Jaza:
+- `auth`: `none`, `bearer` (token), `basic`, `header` (mf. `X-API-Key`) au `oauth` (tokenUrl + tokenBody + tokenPath).
+- `initiate`: URL ya kuomba malipo, `body` yenye `{{phone}}`, `{{phone_local}}`, `{{amount}}`, `{{reference}}`, `{{network}}`,
+  `{{callback_url}}`, `{{token}}`; `okPath`/`okValues` kujua kama ombi limekubaliwa; `refPath` ya namba ya gateway.
+- `callback`: `referencePath`, `statusPath`, `successValues`, `failureValues`, `amountPath`, `receiptPath`.
+- `status` (hiari, inapendekezwa): URL ya kuuliza hali (`{{reference}}`, `{{provider_ref}}`). Ukiweka
+  `verifyCallbackWithStatus: true`, kila callback inathibitishwa kwa kuuliza gateway.
 
-Kinga: callback bila `key` sahihi inakataliwa, kiasi kidogo kuliko bei ya kifurushi hakikubaliwi,
-na malipo yaliyosubiri zaidi ya dakika 30 yanawekwa `failed`.
+Mfano kamili uko juu ya `src/payments/drivers/http.js`. Gateway yenye API ngumu zaidi (mf. inayohitaji signature ya HMAC
+kama Selcom) inaongezwa kwa faili moja ndani ya `src/payments/drivers/` yenye `create(config, gw)` inayorudisha
+`initiate()`, `parseCallback()` na (hiari) `checkStatus()`, kisha jina lake linaongezwa kwenye `src/payments/gateways.js`.
 
-> ⚠️ Nyaraka rasmi za AzamPay/Selcom hazikuweza kufikiwa wakati wa kujenga. Usainishaji wa Selcom umethibitishwa
-> kutoka SDK yao rasmi ya npm; njia za `wallet-payment`/`order-status` na majina ya sehemu za callback ya AzamPay
-> (`utilityref`, `transactionstatus`) yanatoka kwenye uzoefu wa kawaida wa API hizi. **Jaribu kwenye sandbox kwanza**
-> na angalia `logs` za callback ya kwanza.
+> ⚠️ Nyaraka rasmi za AzamPay/Selcom hazikuweza kufikiwa wakati wa kujenga. Usainishaji wa Selcom umethibitishwa kutoka SDK
+> yao rasmi ya npm; njia za `wallet-payment`/`order-status` na sehemu za callback ya AzamPay (`utilityref`, `transactionstatus`)
+> hazijathibitishwa. **Jaribu kwenye sandbox kwanza.**
 
-Kuongeza mtoa huduma mwingine (mf. ClickPesa): tengeneza `src/payments/<jina>.js` yenye `initiate()` na
-`parseCallback()` (na `checkStatus()` kama ipo), kisha iandikishe kwenye `src/payments/index.js`.
+## Malipo yaliyokwama (pending)
+Mteja analipa lakini callback haifiki, au analipa kisha haunganishwi (ameondoka kwenye ukurasa, mtandao umekatika...):
+
+| Hali | Maana |
+|---|---|
+| `pending` | Ombi limetumwa, tunasubiri gateway |
+| `expired` | Hakuna uthibitisho ndani ya dakika 30. **Si kushindwa**: callback ikichelewa bado inakubaliwa |
+| `paid` | Imethibitishwa: vocha imetolewa na muuzaji ameongezewa salio (mara moja tu) |
+| `failed` | Gateway imesema imeshindwa, au admin amekataa |
+
+- **Kiotomatiki**: kwa gateway zenye ukaguzi wa hali, mfumo unauliza gateway kila sekunde 30 kwa dakika 15 za kwanza,
+  kisha kila dakika 10 hadi saa 24.
+- **Kwa mkono (`/admin/review`)**: *Hakiki kwa gateway* (inauliza gateway sasa hivi), *Idhinisha* (lazima namba ya muamala,
+  ambayo haiwezi kutumika kwenye malipo mawili) au *Kataa*. Kila malipo yanaonyesha yalithibitishwa na nani
+  (`callback`, `poll`, `admin-check`, `admin`, `customer`).
+- **Mteja mwenyewe** (portal → *Umeshalipa lakini hujaunganishwa?*): anaweka namba ya simu aliyolipia.
+  - Kifaa kilekile alichotumia kulipa: anaunganishwa moja kwa moja.
+  - Kifaa kingine: lazima aweke namba ya muamala kutoka SMS yake.
+  - Malipo bado yanasubiri: mfumo unauliza gateway papo hapo.
+  - Vocha ambayo tayari inatumika kwenye kifaa kingine haitolewi tena (vocha moja = kifaa kimoja).
 
 ## Muundo
 ```
@@ -134,5 +166,6 @@ src/wallet.js          ledger, ada, maombi ya kutoa pesa
 src/auth.js            nenosiri, sessions, ulinzi wa kuingia
 src/radius.js          seva ya RADIUS
 src/routers/           adapta: mikrotik.js, omada.js, ruijie.js
-src/payments/          azampay.js, selcom.js, mock.js, mpesa_daraja.js, tz.js
+src/payments/           index.js (malipo, uthibitisho), gateways.js (gateway nyingi, failover), tz.js
+src/payments/drivers/   azampay.js, selcom.js, mpesa_daraja.js, http.js (generic), mock.js
 ```

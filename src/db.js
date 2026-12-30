@@ -119,6 +119,24 @@ for (const t of ['routers', 'packages', 'vouchers', 'payments']) addColumn(t, 'o
 addColumn('payments', 'fee', 'INTEGER');
 addColumn('payments', 'net', 'INTEGER');
 addColumn('payments', 'gateway_fee', 'INTEGER');
+addColumn('payments', 'receipt', 'TEXT');           // namba ya muamala ya gateway/M-Pesa
+addColumn('payments', 'confirmed_by', 'TEXT');      // callback | poll | admin | mock
+addColumn('payments', 'review_note', 'TEXT');
+addColumn('payments', 'last_checked_at', 'TEXT');
+addColumn('payments', 'gateway_id', 'INTEGER');
+db.exec(`CREATE TABLE IF NOT EXISTS gateways (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,                 -- inatumika kwenye callback URL: /payments/callback/<code>
+  name TEXT NOT NULL,
+  driver TEXT NOT NULL,                      -- azampay | selcom | mpesa_daraja | http | mock
+  enabled INTEGER NOT NULL DEFAULT 1,
+  priority INTEGER NOT NULL DEFAULT 10,      -- ndogo = inajaribiwa kwanza
+  fee_pct REAL NOT NULL DEFAULT 2,           -- gharama ya gateway kwa muamala
+  networks TEXT NOT NULL DEFAULT '[]',       -- [] = mitandao yote; mf. ["Mpesa","Airtel"]
+  config TEXT NOT NULL DEFAULT '{}',         -- siri ziandikwe "env:JINA" ili zibaki kwenye .env
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+)`);
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS payments_receipt_once ON payments(receipt) WHERE receipt IS NOT NULL");
 
 // Data ya toleo la zamani (bila mmiliki): ipewe mmiliki wa awali
 const orphans = ['routers', 'packages', 'vouchers', 'payments'].some((t) => db.prepare(`SELECT 1 FROM ${t} WHERE operator_id IS NULL LIMIT 1`).get());

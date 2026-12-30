@@ -2,6 +2,7 @@ const express = require('express');
 const config = require('./config');
 const db = require('./db');
 const routers = require('./routers');
+require('./payments/gateways').seedFromEnv();
 
 const app = express();
 app.set('trust proxy', true);
